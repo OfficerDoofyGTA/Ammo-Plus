@@ -13,9 +13,9 @@
 #include <atomic>
 
 namespace {
-constexpr char NAME[] = "ammo-plus", VERSION[] = "0.1.0";
+constexpr char NAME[] = "ammo-plus", VERSION[] = "0.1.1";
 constexpr uint32_t AMMO_SLOT = 0xB0117842u;    // SLOTID_AMMO: the ammo you carry
-constexpr uint32_t IMAGE_SIZE = 184995840u;    // 1.0.2.1
+constexpr uint32_t BUILD = 0x6AF783D4u;       // the build stamp of 1.0.2.1, the same in every port
 constexpr uint64_t RVA_ITEMS = 0x0ABB75A0u, RVA_LOOKUP = 0x03339ED0u;
 constexpr uint8_t LOOKUP[] = {0x48, 0x83, 0xEC, 0x28, 0x48, 0x85, 0xD2, 0x75, 0x19, 0x48, 0x8B, 0x05, 0xC0, 0xD6, 0x87, 0x07};
 constexpr uint64_t N_INV_ID = 0x5C09919CEC2DCB5Dull, N_QTY = 0x0368842118780FA2ull;
@@ -89,13 +89,14 @@ void settings() {
     one("Ammo", g_ammo);
     one("Explosives", g_explosives);
 }
-// the game's image: by its size and by the first bytes of the function that reads the item table
+// the game's image: by its build stamp (not by its size, native ports have another one) and by the first bytes of the function that reads the item table
+std::atomic<bool> g_stamp{false}; // the right build was seen
 void find_game() {
     const auto is_game = [](uint64_t b) {
         const uint32_t pe = get<uint16_t>(b) == 0x5A4D ? get<uint32_t>(b + 0x3C) : 0;
         uint8_t got[sizeof LOOKUP];
-        return pe && pe < 0x1000 && get<uint32_t>(b + pe) == 0x4550 && get<uint32_t>(b + pe + 0x50) == IMAGE_SIZE &&
-               rd(b + RVA_LOOKUP, got, sizeof got) && !memcmp(got, LOOKUP, sizeof got);
+        return pe && pe < 0x1000 && get<uint32_t>(b + pe) == 0x4550 && get<uint32_t>(b + pe + 8) == BUILD &&
+               (g_stamp = true) && rd(b + RVA_LOOKUP, got, sizeof got) && !memcmp(got, LOOKUP, sizeof got);
     };
     MEMORY_BASIC_INFORMATION m{};
     uint64_t last = 0;
@@ -173,7 +174,11 @@ DWORD WINAPI watch(void*) {
 void VISE_CALL on_tick(void*, double dt) {
     if (!g_host || !(dt > 0) || dt > 10) return;
     static bool told = false;
-    if (!told && g_no_game) { told = true; say("%s: this is not GTA VI 1.0.2.1, the limits stay as they are", NAME); }
+    if (!told && g_no_game) {
+        told = true;
+        say(g_stamp ? "%s: this is GTA VI 1.0.2.1, but its code is not where it should be, the limits stay as they are"
+                    : "%s: this is not GTA VI 1.0.2.1, the limits stay as they are", NAME);
+    }
     if (!g_ready) return;
     if (!told) { told = true; say("%s: %d of %d kinds of ammo changed", NAME, g_done.load(), N); }
     const vise::game::NativeInvoker inv(g_host);
